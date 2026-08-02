@@ -1,70 +1,50 @@
-# Самый первый вывод, чтобы убедиться, что файл запускается
 import sys
-print("=== БОТ ЗАПУСКАЕТСЯ ===", file=sys.stdout)
-sys.stdout.flush()
-
-# Перенаправляем stderr в stdout как можно раньше
-sys.stderr = sys.stdout
-
-import traceback
-import logging
 import asyncio
+import logging
+import traceback
 import sqlite3
 from contextlib import closing
+from aiohttp import web
 
-# Настраиваем логирование
+from aiogram import Bot, Dispatcher, types
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+
+# Настраиваем логирование с выводом в stdout
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[logging.StreamHandler(sys.stdout)]
 )
+# Перенаправляем stderr в stdout
+sys.stderr = sys.stdout
 
+# Импортируем config после настройки логов
 try:
-    import config as cfg
+    import config
 except Exception as e:
-    logging.error(f"❌ Ошибка импорта config.py: {e}")
+    logging.error("❌ Ошибка импорта config.py: %s", e)
     logging.error(traceback.format_exc())
     sys.exit(1)
 
 # Проверяем токен
-if not cfg.BOT_TOKEN or cfg.BOT_TOKEN == "ваш_токен_бота":
+if not config.BOT_TOKEN or config.BOT_TOKEN == "ваш_токен_бота":
     logging.error("❌ BOT_TOKEN не задан! Установите переменную окружения BOT_TOKEN.")
-    logging.error("Сделайте это в панели Render: Environment Variables → BOT_TOKEN = ваш_токен")
     sys.exit(1)
 
 logging.info("🚀 Запуск бота...")
-logging.info(f"База данных: {cfg.DB_PATH}")
+logging.info("База данных: %s", config.DB_PATH)
 
-# Импортируем aiogram только после проверки токена
-try:
-    from aiogram import Bot, Dispatcher, types
-    from aiogram.filters import Command
-    from aiogram.fsm.context import FSMContext
-    from aiogram.fsm.state import State, StatesGroup
-    from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
-    from aiohttp import web
-except Exception as e:
-    logging.error(f"❌ Ошибка импорта aiogram или aiohttp: {e}")
-    logging.error(traceback.format_exc())
-    sys.exit(1)
-
-# ==================== КОНСТАНТЫ ====================
-BOT_TOKEN = cfg.BOT_TOKEN
-DB_PATH = cfg.DB_PATH
-REFERRAL_BONUS_CLICK = cfg.REFERRAL_BONUS_CLICK
-REFERRAL_BONUS_PURCHASE = cfg.REFERRAL_BONUS_PURCHASE
-STARS_PRICES = cfg.STARS_PRICES
-PREMIUM_PRICES = cfg.PREMIUM_PRICES
-WEB_HOST = cfg.WEB_HOST
-WEB_PORT = cfg.WEB_PORT
-
-bot = Bot(token=BOT_TOKEN)
+# Инициализируем бота и диспетчер
+bot = Bot(token=config.BOT_TOKEN)
 dp = Dispatcher()
 
 # ==================== БАЗА ДАННЫХ ====================
 def init_db():
     try:
-        with closing(sqlite3.connect(DB_PATH)) as conn:
+        with closing(sqlite3.connect(config.DB_PATH)) as conn:
             with conn:
                 conn.execute('''
                     CREATE TABLE IF NOT EXISTS users (
@@ -139,24 +119,25 @@ def init_db():
                 conn.commit()
         logging.info("✅ База данных инициализирована успешно.")
     except Exception as e:
-        logging.error(f"❌ Ошибка инициализации БД: {e}")
+        logging.error("❌ Ошибка инициализации БД: %s", e)
         raise
 
+# ---------- Функции для работы с БД (сокращённо, как в предыдущих версиях) ----------
 def get_setting(key: str) -> str:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         cursor = conn.execute('SELECT value FROM settings WHERE key = ?', (key,))
         row = cursor.fetchone()
         return row[0] if row else None
 
 def get_user(user_id: int) -> dict:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.execute('SELECT * FROM users WHERE user_id = ?', (user_id,))
         row = cursor.fetchone()
         return dict(row) if row else None
 
 def create_user(user_id: int, username: str = None, referrer_id: int = None):
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             conn.execute(
                 'INSERT OR IGNORE INTO users (user_id, username, referrer_id) VALUES (?, ?, ?)',
@@ -165,11 +146,11 @@ def create_user(user_id: int, username: str = None, referrer_id: int = None):
             if referrer_id:
                 conn.execute(
                     'UPDATE users SET referral_balance = referral_balance + ? WHERE user_id = ?',
-                    (REFERRAL_BONUS_CLICK, referrer_id)
+                    (config.REFERRAL_BONUS_CLICK, referrer_id)
                 )
                 conn.execute(
                     'INSERT INTO referrals (referrer_id, referred_id, bonus_click) VALUES (?, ?, ?)',
-                    (referrer_id, user_id, REFERRAL_BONUS_CLICK)
+                    (referrer_id, user_id, config.REFERRAL_BONUS_CLICK)
                 )
 
 async def get_referral_link(user_id: int) -> str:
@@ -177,12 +158,12 @@ async def get_referral_link(user_id: int) -> str:
     return f"https://t.me/{bot_username}?start=ref{user_id}"
 
 def get_referral_count(user_id: int) -> int:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         cursor = conn.execute('SELECT COUNT(*) FROM referrals WHERE referrer_id = ?', (user_id,))
         return cursor.fetchone()[0]
 
 def get_top_buyers(limit: int = 10) -> list:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         cursor = conn.execute(
             'SELECT u.username, u.total_stars_purchased FROM users u ORDER BY u.total_stars_purchased DESC LIMIT ?',
             (limit,)
@@ -190,7 +171,7 @@ def get_top_buyers(limit: int = 10) -> list:
         return cursor.fetchall()
 
 def add_order(user_id: int, order_type: str, receiver_id: int, amount: int, price_rub: float) -> int:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             cursor = conn.execute(
                 'INSERT INTO orders (user_id, order_type, receiver_id, amount, price_rub) VALUES (?, ?, ?, ?, ?)',
@@ -199,7 +180,7 @@ def add_order(user_id: int, order_type: str, receiver_id: int, amount: int, pric
             return cursor.lastrowid
 
 def update_order_status(order_id: int, status: str):
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             conn.execute(
                 'UPDATE orders SET status = ?, paid_at = CURRENT_TIMESTAMP WHERE id = ?',
@@ -207,20 +188,20 @@ def update_order_status(order_id: int, status: str):
             )
 
 def get_order(order_id: int) -> dict:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.execute('SELECT * FROM orders WHERE id = ?', (order_id,))
         row = cursor.fetchone()
         return dict(row) if row else None
 
 def get_user_orders(user_id: int) -> list:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.execute('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC', (user_id,))
         return [dict(row) for row in cursor.fetchall()]
 
 def get_tickets(user_id: int = None) -> list:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         conn.row_factory = sqlite3.Row
         if user_id:
             cursor = conn.execute('SELECT * FROM tickets WHERE user_id = ? ORDER BY created_at DESC', (user_id,))
@@ -229,7 +210,7 @@ def get_tickets(user_id: int = None) -> list:
         return [dict(row) for row in cursor.fetchall()]
 
 def create_ticket(user_id: int, subject: str, message: str) -> int:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             cursor = conn.execute(
                 'INSERT INTO tickets (user_id, subject, message) VALUES (?, ?, ?)',
@@ -238,7 +219,7 @@ def create_ticket(user_id: int, subject: str, message: str) -> int:
             return cursor.lastrowid
 
 def apply_promocode(code: str, user_id: int) -> int:
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             cursor = conn.execute('SELECT discount_percent FROM promocodes WHERE code = ? AND used_by IS NULL', (code,))
             row = cursor.fetchone()
@@ -249,11 +230,11 @@ def apply_promocode(code: str, user_id: int) -> int:
             return discount
 
 def add_referral_bonus_purchase(referrer_id: int):
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             conn.execute(
                 'UPDATE users SET referral_balance = referral_balance + ? WHERE user_id = ?',
-                (REFERRAL_BONUS_PURCHASE, referrer_id)
+                (config.REFERRAL_BONUS_PURCHASE, referrer_id)
             )
 
 # ==================== FSM ====================
@@ -284,7 +265,7 @@ def back_keyboard():
 def stars_amount_keyboard():
     keyboard = []
     row = []
-    for amount, price in STARS_PRICES.items():
+    for amount, price in config.STARS_PRICES.items():
         row.append(InlineKeyboardButton(text=f"{amount}⭐ {price}₽", callback_data=f"stars_{amount}"))
         if len(row) == 2:
             keyboard.append(row)
@@ -297,7 +278,7 @@ def stars_amount_keyboard():
 def premium_months_keyboard():
     keyboard = []
     row = []
-    for months, price in PREMIUM_PRICES.items():
+    for months, price in config.PREMIUM_PRICES.items():
         row.append(InlineKeyboardButton(text=f"{months} мес {price}₽", callback_data=f"premium_{months}"))
         if len(row) == 2:
             keyboard.append(row)
@@ -380,7 +361,7 @@ async def process_username(message: Message, state: FSMContext):
 @dp.callback_query(ShopStates.choosing_stars_amount, lambda c: c.data.startswith("stars_"))
 async def choose_stars_amount(callback: CallbackQuery, state: FSMContext):
     amount = int(callback.data.split("_")[1])
-    price = STARS_PRICES.get(amount)
+    price = config.STARS_PRICES.get(amount)
     if not price:
         await callback.answer("Неверное количество.")
         return
@@ -431,7 +412,7 @@ async def buy_self_premium(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(ShopStates.choosing_premium_months, lambda c: c.data.startswith("premium_"))
 async def choose_premium_months(callback: CallbackQuery, state: FSMContext):
     months = int(callback.data.split("_")[1])
-    price = PREMIUM_PRICES.get(months)
+    price = config.PREMIUM_PRICES.get(months)
     if not price:
         await callback.answer("Неверный срок.")
         return
@@ -478,7 +459,7 @@ async def deliver_order(order_id: int):
         return
     update_order_status(order_id, 'paid')
     if order['order_type'] == 'stars':
-        with closing(sqlite3.connect(DB_PATH)) as conn:
+        with closing(sqlite3.connect(config.DB_PATH)) as conn:
             with conn:
                 conn.execute('UPDATE users SET total_stars_purchased = total_stars_purchased + ? WHERE user_id = ?',
                              (order['amount'], order['receiver_id'] if order['receiver_id'] else order['user_id']))
@@ -535,7 +516,7 @@ async def withdraw_referral(callback: CallbackQuery):
     if user['referral_balance'] <= 0:
         await callback.answer("У вас нет звёзд для вывода.", show_alert=True)
         return
-    with closing(sqlite3.connect(DB_PATH)) as conn:
+    with closing(sqlite3.connect(config.DB_PATH)) as conn:
         with conn:
             conn.execute('UPDATE users SET referral_balance = 0 WHERE user_id = ?', (user_id,))
     await callback.answer("✅ Запрос на вывод принят. Звёзды будут зачислены в ближайшее время.", show_alert=True)
@@ -628,7 +609,7 @@ async def my_tickets(callback: CallbackQuery):
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
 
-# ---------- ВЕБ-СЕРВЕР (health check) ----------
+# ==================== ВЕБ-СЕРВЕР ====================
 async def health_check(request):
     return web.Response(text="OK")
 
@@ -637,28 +618,25 @@ async def start_web_server():
     app.router.add_get('/health', health_check)
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, WEB_HOST, WEB_PORT)
+    site = web.TCPSite(runner, config.WEB_HOST, config.WEB_PORT)
     await site.start()
-    logging.info(f"✅ Веб-сервер запущен на порту {WEB_PORT}")
+    logging.info("✅ Веб-сервер запущен на порту %s", config.WEB_PORT)
 
 # ==================== ЗАПУСК ====================
 async def main():
-    try:
-        logging.info("🔄 Инициализация базы данных...")
-        init_db()
-        logging.info("🔄 Запуск веб-сервера...")
-        asyncio.create_task(start_web_server())
-        logging.info("🤖 Бот запущен и готов к работе!")
-        await dp.start_polling(bot)
-    except Exception as e:
-        logging.error(f"❌ Ошибка при запуске бота: {e}")
-        logging.error(traceback.format_exc())
-        raise
+    logging.info("Инициализация базы данных...")
+    init_db()
+    logging.info("Запуск веб-сервера...")
+    asyncio.create_task(start_web_server())
+    logging.info("Запуск polling...")
+    await dp.start_polling(bot)
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+    except KeyboardInterrupt:
+        logging.info("Бот остановлен пользователем")
     except Exception as e:
-        logging.error(f"❌ Критическая ошибка: {e}")
+        logging.error("Критическая ошибка: %s", e)
         logging.error(traceback.format_exc())
         sys.exit(1)
