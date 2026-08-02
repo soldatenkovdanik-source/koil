@@ -1,22 +1,15 @@
-import os
+# Самый первый вывод, чтобы убедиться, что файл запускается
 import sys
+print("=== БОТ ЗАПУСКАЕТСЯ ===", file=sys.stdout)
+sys.stdout.flush()
 
-# === САМЫЙ ПЕРВЫЙ ВЫВОД, ЧТОБЫ УВИДЕТЬ, ЧТО КОД ЗАПУСТИЛСЯ ===
-print("=== Starting bot (main.py) ===", file=sys.stdout, flush=True)
-print("Python version:", sys.version, file=sys.stdout, flush=True)
+# Перенаправляем stderr в stdout как можно раньше
+sys.stderr = sys.stdout
 
-# Проверяем токен раньше, чем что-либо ещё
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-if not BOT_TOKEN:
-    print("ERROR: BOT_TOKEN environment variable is not set!", file=sys.stderr, flush=True)
-    sys.exit(1)
-print("BOT_TOKEN found, length:", len(BOT_TOKEN), file=sys.stdout, flush=True)
-
-# Теперь импортируем остальное
-import asyncio
-import logging
-import sqlite3
 import traceback
+import logging
+import asyncio
+import sqlite3
 from contextlib import closing
 
 # Настраиваем логирование
@@ -25,29 +18,45 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[logging.StreamHandler(sys.stdout)]
 )
-# Перенаправляем stderr в stdout, чтобы все ошибки попали в логи Render
-sys.stderr = sys.stdout
 
-# Импортируем config (он выбросит исключение, если токена нет, но мы уже проверили)
 try:
-    from config import (
-        DB_PATH, REFERRAL_BONUS_CLICK, REFERRAL_BONUS_PURCHASE,
-        STARS_PRICES, PREMIUM_PRICES, WEB_HOST, WEB_PORT
-    )
+    import config as cfg
 except Exception as e:
-    logging.error(f"Ошибка импорта config: {e}")
+    logging.error(f"❌ Ошибка импорта config.py: {e}")
+    logging.error(traceback.format_exc())
     sys.exit(1)
 
-# Теперь остальные импорты
-from aiogram import Bot, Dispatcher, types
-from aiogram.filters import Command
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
-from aiohttp import web
+# Проверяем токен
+if not cfg.BOT_TOKEN or cfg.BOT_TOKEN == "ваш_токен_бота":
+    logging.error("❌ BOT_TOKEN не задан! Установите переменную окружения BOT_TOKEN.")
+    logging.error("Сделайте это в панели Render: Environment Variables → BOT_TOKEN = ваш_токен")
+    sys.exit(1)
 
 logging.info("🚀 Запуск бота...")
-logging.info(f"База данных: {DB_PATH}")
+logging.info(f"База данных: {cfg.DB_PATH}")
+
+# Импортируем aiogram только после проверки токена
+try:
+    from aiogram import Bot, Dispatcher, types
+    from aiogram.filters import Command
+    from aiogram.fsm.context import FSMContext
+    from aiogram.fsm.state import State, StatesGroup
+    from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+    from aiohttp import web
+except Exception as e:
+    logging.error(f"❌ Ошибка импорта aiogram или aiohttp: {e}")
+    logging.error(traceback.format_exc())
+    sys.exit(1)
+
+# ==================== КОНСТАНТЫ ====================
+BOT_TOKEN = cfg.BOT_TOKEN
+DB_PATH = cfg.DB_PATH
+REFERRAL_BONUS_CLICK = cfg.REFERRAL_BONUS_CLICK
+REFERRAL_BONUS_PURCHASE = cfg.REFERRAL_BONUS_PURCHASE
+STARS_PRICES = cfg.STARS_PRICES
+PREMIUM_PRICES = cfg.PREMIUM_PRICES
+WEB_HOST = cfg.WEB_HOST
+WEB_PORT = cfg.WEB_PORT
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -459,7 +468,6 @@ async def pay_demo(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Этот заказ уже оплачен.")
         return
 
-    # Симулируем оплату
     await deliver_order(order_id)
     await callback.answer("✅ Оплата прошла успешно! Товар зачислен.", show_alert=True)
     await back_to_menu(callback)
@@ -478,7 +486,6 @@ async def deliver_order(order_id: int):
                 if referrer:
                     add_referral_bonus_purchase(referrer[0])
     elif order['order_type'] == 'premium':
-        # Здесь логика активации премиума
         pass
 
 # ---------- ПРОМОКОД ----------
@@ -634,7 +641,7 @@ async def start_web_server():
     await site.start()
     logging.info(f"✅ Веб-сервер запущен на порту {WEB_PORT}")
 
-# ==================== ЗАПУСК С ОБРАБОТКОЙ ОШИБОК ====================
+# ==================== ЗАПУСК ====================
 async def main():
     try:
         logging.info("🔄 Инициализация базы данных...")
@@ -644,7 +651,7 @@ async def main():
         logging.info("🤖 Бот запущен и готов к работе!")
         await dp.start_polling(bot)
     except Exception as e:
-        logging.error("❌ Ошибка при запуске бота:")
+        logging.error(f"❌ Ошибка при запуске бота: {e}")
         logging.error(traceback.format_exc())
         raise
 
@@ -652,6 +659,6 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception as e:
-        print("❌ Критическая ошибка:", file=sys.stderr, flush=True)
-        print(traceback.format_exc(), file=sys.stderr, flush=True)
+        logging.error(f"❌ Критическая ошибка: {e}")
+        logging.error(traceback.format_exc())
         sys.exit(1)
