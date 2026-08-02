@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import sqlite3
+import sys
+import traceback
 from contextlib import closing
 
 from aiogram import Bot, Dispatcher, types
@@ -17,6 +19,9 @@ from config import (
 )
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+# Перенаправляем stderr в stdout для логов Render
+sys.stderr = sys.stdout
+
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
@@ -410,7 +415,7 @@ async def choose_premium_months(callback: CallbackQuery, state: FSMContext):
     )
     await callback.answer()
 
-# ---------- ОПЛАТА (ДЕМО-РЕЖИМ, БЕЗ РЕАЛЬНЫХ ДЕНЕГ) ----------
+# ---------- ОПЛАТА (ДЕМО) ----------
 @dp.callback_query(lambda c: c.data.startswith("pay_demo_"))
 async def pay_demo(callback: CallbackQuery, state: FSMContext):
     order_id = int(callback.data.split("_")[2])
@@ -597,12 +602,22 @@ async def start_web_server():
     await site.start()
     logging.info(f"✅ Веб-сервер запущен на порту {WEB_PORT}")
 
-# ==================== ЗАПУСК ====================
+# ==================== ЗАПУСК С ОБРАБОТКОЙ ОШИБОК ====================
 async def main():
-    init_db()
-    asyncio.create_task(start_web_server())
-    logging.info("🤖 Бот запущен!")
-    await dp.start_polling(bot)
+    try:
+        init_db()
+        asyncio.create_task(start_web_server())
+        logging.info("🤖 Бот запущен!")
+        await dp.start_polling(bot)
+    except Exception as e:
+        logging.error("Ошибка при запуске бота:")
+        logging.error(traceback.format_exc())
+        raise
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except Exception as e:
+        logging.error("Критическая ошибка:")
+        logging.error(traceback.format_exc())
+        raise
