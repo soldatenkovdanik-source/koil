@@ -5,7 +5,7 @@ import os
 # ============================================================
 
 # ---------- Telegram Bot ----------
-BOT_TOKEN = os.getenv("8918697735:AAF3QRk3kfLsfGjgApLbdy0e_cIl2yAkbdo")
+BOT_TOKEN = os.getenv("8918697735:AAGHYzOXDHzMCrpvORRUSKFiBLaKzeRD7ZE")
 
 # ---------- Platega ----------
 PLATEGA_MERCHANT_ID = os.getenv("PLATEGA_MERCHANT_ID", "ваш_merchant_id")
