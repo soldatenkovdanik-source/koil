@@ -1,38 +1,50 @@
+import os
+import sys
+
+# === САМЫЙ ПЕРВЫЙ ВЫВОД, ЧТОБЫ УВИДЕТЬ, ЧТО КОД ЗАПУСТИЛСЯ ===
+print("=== Starting bot (main.py) ===", file=sys.stdout, flush=True)
+print("Python version:", sys.version, file=sys.stdout, flush=True)
+
+# Проверяем токен раньше, чем что-либо ещё
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+if not BOT_TOKEN:
+    print("ERROR: BOT_TOKEN environment variable is not set!", file=sys.stderr, flush=True)
+    sys.exit(1)
+print("BOT_TOKEN found, length:", len(BOT_TOKEN), file=sys.stdout, flush=True)
+
+# Теперь импортируем остальное
 import asyncio
 import logging
 import sqlite3
-import sys
 import traceback
 from contextlib import closing
 
-# Настраиваем логирование сразу, до всего остального
+# Настраиваем логирование
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[logging.StreamHandler(sys.stdout)]
 )
-# Перенаправляем stderr в stdout, чтобы все ошибки попадали в логи Render
+# Перенаправляем stderr в stdout, чтобы все ошибки попали в логи Render
 sys.stderr = sys.stdout
 
-import config  # импортируем после настройки логов, чтобы ошибки импорта тоже попали в логи
+# Импортируем config (он выбросит исключение, если токена нет, но мы уже проверили)
+try:
+    from config import (
+        DB_PATH, REFERRAL_BONUS_CLICK, REFERRAL_BONUS_PURCHASE,
+        STARS_PRICES, PREMIUM_PRICES, WEB_HOST, WEB_PORT
+    )
+except Exception as e:
+    logging.error(f"Ошибка импорта config: {e}")
+    sys.exit(1)
 
+# Теперь остальные импорты
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiohttp import web
-
-from config import (
-    BOT_TOKEN, DB_PATH,
-    REFERRAL_BONUS_CLICK, REFERRAL_BONUS_PURCHASE,
-    STARS_PRICES, PREMIUM_PRICES, WEB_HOST, WEB_PORT
-)
-
-# Проверяем, что токен не пустой (повторная проверка на случай, если config не сработал)
-if not BOT_TOKEN:
-    logging.error("BOT_TOKEN не задан! Бот не может запуститься.")
-    sys.exit(1)
 
 logging.info("🚀 Запуск бота...")
 logging.info(f"База данных: {DB_PATH}")
@@ -640,6 +652,6 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception as e:
-        logging.error("❌ Критическая ошибка:")
-        logging.error(traceback.format_exc())
+        print("❌ Критическая ошибка:", file=sys.stderr, flush=True)
+        print(traceback.format_exc(), file=sys.stderr, flush=True)
         sys.exit(1)
