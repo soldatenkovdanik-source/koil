@@ -1,28 +1,14 @@
 import os
 
-# ============================================================
-#  НАСТРОЙКИ ДЛЯ БОТА-МАГАЗИНА
-# ============================================================
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+if not BOT_TOKEN:
+    raise ValueError("BOT_TOKEN не задан в переменных окружения! Добавьте BOT_TOKEN в Environment Variables на Render.")
 
-# ---------- Telegram Bot ----------
-BOT_TOKEN = os.getenv("8918697735:AAGHYzOXDHzMCrpvORRUSKFiBLaKzeRD7ZE")
-
-# ---------- Platega ----------
-PLATEGA_MERCHANT_ID = os.getenv("PLATEGA_MERCHANT_ID", "ваш_merchant_id")
-PLATEGA_SECRET = os.getenv("PLATEGA_SECRET", "ваш_secret")
-PLATEGA_CALLBACK_URL = os.getenv("PLATEGA_CALLBACK_URL", "https://ваш-бот.onrender.com/webhook/platega")
-
-# ---------- База данных ----------
 DB_PATH = os.getenv("DB_PATH", "shop.db")
 
-# ---------- Админ-панель ----------
-ADMIN_PASSWORD = "123r123"  # пароль для входа в админку
+REFERRAL_BONUS_CLICK = 5
+REFERRAL_BONUS_PURCHASE = 5
 
-# ---------- Реферальная программа ----------
-REFERRAL_BONUS_CLICK = 5      # звёзд за переход по ссылке
-REFERRAL_BONUS_PURCHASE = 5   # звёзд за первую покупку реферала
-
-# ---------- Цены (в рублях) ----------
 STARS_PRICES = {
     50: 68.68,
     100: 137.36,
@@ -37,6 +23,5 @@ PREMIUM_PRICES = {
     12: 2713.74,
 }
 
-# ---------- Настройки веб-сервера ----------
 WEB_HOST = "0.0.0.0"
 WEB_PORT = int(os.getenv("PORT", 8080))
