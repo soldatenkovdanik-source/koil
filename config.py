@@ -1,6 +1,6 @@
 import os
 
-BOT_TOKEN = os.getenv("BOT_TOKEN")
+BOT_TOKEN = os.getenv("8918697735:AAGHYzOXDHzMCrpvORRUSKFiBLaKzeRD7ZE")
 if not BOT_TOKEN:
     raise ValueError("BOT_TOKEN не задан в переменных окружения! Добавьте BOT_TOKEN в Environment Variables на Render.")
 
