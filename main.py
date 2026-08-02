@@ -5,6 +5,17 @@ import sys
 import traceback
 from contextlib import closing
 
+# Настраиваем логирование сразу, до всего остального
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
+# Перенаправляем stderr в stdout, чтобы все ошибки попадали в логи Render
+sys.stderr = sys.stdout
+
+import config  # импортируем после настройки логов, чтобы ошибки импорта тоже попали в логи
+
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -18,88 +29,97 @@ from config import (
     STARS_PRICES, PREMIUM_PRICES, WEB_HOST, WEB_PORT
 )
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-# Перенаправляем stderr в stdout для логов Render
-sys.stderr = sys.stdout
+# Проверяем, что токен не пустой (повторная проверка на случай, если config не сработал)
+if not BOT_TOKEN:
+    logging.error("BOT_TOKEN не задан! Бот не может запуститься.")
+    sys.exit(1)
+
+logging.info("🚀 Запуск бота...")
+logging.info(f"База данных: {DB_PATH}")
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 # ==================== БАЗА ДАННЫХ ====================
 def init_db():
-    with closing(sqlite3.connect(DB_PATH)) as conn:
-        with conn:
-            conn.execute('''
-                CREATE TABLE IF NOT EXISTS users (
-                    user_id INTEGER PRIMARY KEY,
-                    username TEXT,
-                    referrer_id INTEGER,
-                    referral_balance INTEGER DEFAULT 0,
-                    total_stars_purchased INTEGER DEFAULT 0,
-                    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            ''')
-            conn.execute('''
-                CREATE TABLE IF NOT EXISTS referrals (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    referrer_id INTEGER,
-                    referred_id INTEGER,
-                    bonus_click INTEGER DEFAULT 0,
-                    bonus_purchase INTEGER DEFAULT 0,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            ''')
-            conn.execute('''
-                CREATE TABLE IF NOT EXISTS orders (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER,
-                    order_type TEXT,
-                    receiver_id INTEGER,
-                    amount INTEGER,
-                    price_rub REAL,
-                    status TEXT DEFAULT 'pending',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    paid_at TIMESTAMP
-                )
-            ''')
-            conn.execute('''
-                CREATE TABLE IF NOT EXISTS promocodes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code TEXT UNIQUE,
-                    discount_percent INTEGER,
-                    used_by INTEGER,
-                    used_at TIMESTAMP,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            ''')
-            conn.execute('''
-                CREATE TABLE IF NOT EXISTS tickets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER,
-                    subject TEXT,
-                    message TEXT,
-                    status TEXT DEFAULT 'open',
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    closed_at TIMESTAMP
-                )
-            ''')
-            conn.execute('''
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT
-                )
-            ''')
-            defaults = {
-                'menu_text': 'Добро пожаловать!\n\nЗдесь можно приобрести Премиум и Telegram звёзды без верификации КУС и дешевле чем в приложении.',
-                'profile_text': 'Ваш профиль\n\nID: {user_id}\nРеферальный баланс: {balance}🌟\nКуплено звёзд: {total}',
-                'referral_text': 'Реферальная программа\n\nВаша ссылка: {link}\nПриглашено: {count}\nВаш баланс: {balance}🌟',
-                'top_text': 'Топ покупателей звёзд:\n{top}',
-                'support_text': 'Техническая поддержка\n\nАктивных тикетов: {tickets}\n\nСоздать новый тикет — нажмите кнопку.',
-                'rules_text': 'Правила сервиса (можно отредактировать)'
-            }
-            for key, val in defaults.items():
-                conn.execute('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', (key, val))
-            conn.commit()
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as conn:
+            with conn:
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS users (
+                        user_id INTEGER PRIMARY KEY,
+                        username TEXT,
+                        referrer_id INTEGER,
+                        referral_balance INTEGER DEFAULT 0,
+                        total_stars_purchased INTEGER DEFAULT 0,
+                        joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                ''')
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS referrals (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        referrer_id INTEGER,
+                        referred_id INTEGER,
+                        bonus_click INTEGER DEFAULT 0,
+                        bonus_purchase INTEGER DEFAULT 0,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                ''')
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS orders (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER,
+                        order_type TEXT,
+                        receiver_id INTEGER,
+                        amount INTEGER,
+                        price_rub REAL,
+                        status TEXT DEFAULT 'pending',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        paid_at TIMESTAMP
+                    )
+                ''')
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS promocodes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        code TEXT UNIQUE,
+                        discount_percent INTEGER,
+                        used_by INTEGER,
+                        used_at TIMESTAMP,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                ''')
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS tickets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER,
+                        subject TEXT,
+                        message TEXT,
+                        status TEXT DEFAULT 'open',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        closed_at TIMESTAMP
+                    )
+                ''')
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS settings (
+                        key TEXT PRIMARY KEY,
+                        value TEXT
+                    )
+                ''')
+                defaults = {
+                    'menu_text': 'Добро пожаловать!\n\nЗдесь можно приобрести Премиум и Telegram звёзды без верификации КУС и дешевле чем в приложении.',
+                    'profile_text': 'Ваш профиль\n\nID: {user_id}\nРеферальный баланс: {balance}🌟\nКуплено звёзд: {total}',
+                    'referral_text': 'Реферальная программа\n\nВаша ссылка: {link}\nПриглашено: {count}\nВаш баланс: {balance}🌟',
+                    'top_text': 'Топ покупателей звёзд:\n{top}',
+                    'support_text': 'Техническая поддержка\n\nАктивных тикетов: {tickets}\n\nСоздать новый тикет — нажмите кнопку.',
+                    'rules_text': 'Правила сервиса (можно отредактировать)'
+                }
+                for key, val in defaults.items():
+                    conn.execute('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', (key, val))
+                conn.commit()
+        logging.info("✅ База данных инициализирована успешно.")
+    except Exception as e:
+        logging.error(f"❌ Ошибка инициализации БД: {e}")
+        raise
 
 def get_setting(key: str) -> str:
     with closing(sqlite3.connect(DB_PATH)) as conn:
@@ -605,12 +625,14 @@ async def start_web_server():
 # ==================== ЗАПУСК С ОБРАБОТКОЙ ОШИБОК ====================
 async def main():
     try:
+        logging.info("🔄 Инициализация базы данных...")
         init_db()
+        logging.info("🔄 Запуск веб-сервера...")
         asyncio.create_task(start_web_server())
-        logging.info("🤖 Бот запущен!")
+        logging.info("🤖 Бот запущен и готов к работе!")
         await dp.start_polling(bot)
     except Exception as e:
-        logging.error("Ошибка при запуске бота:")
+        logging.error("❌ Ошибка при запуске бота:")
         logging.error(traceback.format_exc())
         raise
 
@@ -618,6 +640,6 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception as e:
-        logging.error("Критическая ошибка:")
+        logging.error("❌ Критическая ошибка:")
         logging.error(traceback.format_exc())
-        raise
+        sys.exit(1)
