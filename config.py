@@ -1,8 +1,16 @@
 import os
+import sys
 
-BOT_TOKEN = os.getenv("8918697735:AAGHYzOXDHzMCrpvORRUSKFiBLaKzeRD7ZE")
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+
+# Если токен не задан, используем значение по умолчанию (для локального тестирования)
 if not BOT_TOKEN:
-    raise ValueError("BOT_TOKEN не задан в переменных окружения! Добавьте BOT_TOKEN в Environment Variables на Render.")
+    BOT_TOKEN = "8918697735:AAGHYzOXDHzMCrpvORRUSKFiBLaKzeRD7ZE"  # Вставьте сюда свой токен для локального запуска
+
+# Но если вы хотите строгую проверку, можно оставить как раньше:
+# if not BOT_TOKEN:
+#     print("ОШИБКА: BOT_TOKEN не задан!", file=sys.stderr)
+#     sys.exit(1)
 
 DB_PATH = os.getenv("DB_PATH", "shop.db")
 
